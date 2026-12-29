@@ -6,6 +6,14 @@ merge them without opening a browser.
 
 ![GitHub Pull Requests panel](preview.png)
 
+## Screenshots
+
+| Open pull requests | Merge options |
+| --- | --- |
+| ![Open pull requests with their check status, author, age and lines changed](screenshots/1-pull-requests.png) | ![An expanded pull request with branches, status, merge method and delete-branch toggle](screenshots/2-merge-options.png) |
+| **Confirm the merge** | **Switch repository** |
+| ![The merge button asking for a second press to confirm](screenshots/3-confirm-merge.png) | ![The searchable repository picker](screenshots/4-switch-repository.png) |
+
 ## Features
 
 - **Open PR count** in the bar for the repository you pick.
