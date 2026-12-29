@@ -146,16 +146,15 @@ Panel {
 
   function methodLabel(m) { return strings.t("method." + m) }
 
+  readonly property var errorCodes: ["auth", "network", "notfound", "missing", "server", "timeout", "toolarge", "headChanged", "mergeTimeout", "unknown"]
+  readonly property var hintCodes: ["auth", "network", "notfound", "missing", "server", "timeout", "toolarge"]
+
   function errorText(code) {
-    if (code === "auth" || code === "network" || code === "notfound" || code === "missing" || code === "server" || code === "unknown")
-      return strings.t("error." + code)
-    return code
+    return errorCodes.indexOf(code) >= 0 ? strings.t("error." + code) : code
   }
 
   function errorHint(code) {
-    if (code === "auth" || code === "network" || code === "notfound" || code === "missing" || code === "server")
-      return strings.t("error." + code + "Hint")
-    return ""
+    return hintCodes.indexOf(code) >= 0 ? strings.t("error." + code + "Hint") : ""
   }
 
   // ---- Panel state --------------------------------------------------------
@@ -165,6 +164,7 @@ Panel {
   property bool cursorActive: false
   property int expandedNumber: 0
   property int armedNumber: 0             // merge pressed once, waiting for confirm
+  property string armedSha: ""            // the head commit shown when it was armed
   property string chosenMethod: defaultMethod
   property double nowTick: Date.now()
   property string repoQuery: ""
@@ -232,11 +232,15 @@ Panel {
     if (expandedNumber !== number) { toggleExpanded(number); return }
     if (armedNumber !== number) {
       armedNumber = number
+      armedSha = pr.headSha
       disarmTimer.restart()
       return
     }
     armedNumber = 0
-    service.merge(number, effectiveMethod, deleteBranch)
+    // The confirm press merges exactly the head that was on screen when the
+    // button was armed; a branch that moved in between disarms it instead.
+    if (pr.headSha !== armedSha) return
+    service.merge(number, effectiveMethod, deleteBranch, armedSha)
   }
 
   function cycleMethod(step) {
@@ -302,6 +306,11 @@ Panel {
   onPrsChanged: {
     if (cursorIndex >= prs.length) cursorIndex = Math.max(0, prs.length - 1)
     if (expandedNumber !== 0 && !service.findPr(expandedNumber)) expandedNumber = 0
+    // New commits on an armed pull request: make the user look again.
+    if (armedNumber !== 0) {
+      var armed = service.findPr(armedNumber)
+      if (!armed || armed.headSha !== armedSha) armedNumber = 0
+    }
   }
 
   Timer {

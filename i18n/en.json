@@ -82,5 +82,11 @@
   "error.missingHint": "Install it with: omarchy pkg add github-cli",
   "error.server": "GitHub took too long to answer",
   "error.serverHint": "This happens on busy repositories. It retries on the next refresh.",
+  "error.timeout": "No answer from GitHub",
+  "error.timeoutHint": "The request was stopped after waiting too long. It tries again on the next refresh.",
+  "error.toolarge": "GitHub's answer was too large to show",
+  "error.toolargeHint": "The request was stopped before it could use too much memory.",
+  "error.headChanged": "New commits were pushed since you confirmed. Nothing was merged. Review the pull request and try again.",
+  "error.mergeTimeout": "GitHub didn't answer in time. The merge may still have gone through; the list is refreshing.",
   "error.unknown": "Something went wrong talking to GitHub"
 }

@@ -6,7 +6,7 @@ const assert = require("assert")
 
 const src = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8").replace(/^\.pragma library\s*/, "")
 const M = {}
-vm.runInNewContext(src + "\nObject.assign(M, {validRepo, validNumber, validMethod, validUrl, cleanText, parseRepos, parsePrs, checksState, readiness, canAttemptMerge, parseRepoMeta, effectiveMethod, prListArgs, mergeArgs, errorLine, age, filterRepos, notificationText, isServerError})", { M })
+vm.runInNewContext(src + "\nObject.assign(M, {validRepo, validNumber, validMethod, validUrl, cleanText, parseRepos, parsePrs, checksState, readiness, canAttemptMerge, parseRepoMeta, effectiveMethod, prListArgs, mergeArgs, errorLine, age, filterRepos, notificationText, isServerError, validSha})", { M })
 
 let n = 0
 const same = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b))
@@ -31,11 +31,13 @@ t("numbers, methods, urls", () => {
   assert.strictEqual(M.validUrl("https://github.com/a b"), "")
 })
 
+const SHA = "0123456789abcdef0123456789abcdef01234567"
+
 t("merge argv never carries untrusted text", () => {
-  same(M.mergeArgs("o/r", 7, "squash", true), ["gh", "pr", "merge", "7", "--repo", "o/r", "--squash", "--delete-branch"])
-  same(M.mergeArgs("o/r", 7, "--admin", false), ["gh", "pr", "merge", "7", "--repo", "o/r", "--merge"])
-  assert.strictEqual(M.mergeArgs("o/r;id", 7, "merge"), null)
-  assert.strictEqual(M.mergeArgs("o/r", "7 --admin", "merge"), null)
+  same(M.mergeArgs("o/r", 7, "squash", true, SHA), ["gh", "pr", "merge", "7", "--repo", "o/r", "--squash", "--match-head-commit", SHA, "--delete-branch"])
+  same(M.mergeArgs("o/r", 7, "--admin", false, SHA), ["gh", "pr", "merge", "7", "--repo", "o/r", "--merge", "--match-head-commit", SHA])
+  assert.strictEqual(M.mergeArgs("o/r;id", 7, "merge", false, SHA), null)
+  assert.strictEqual(M.mergeArgs("o/r", "7 --admin", "merge", false, SHA), null)
   assert.strictEqual(M.prListArgs("bad"), null)
   const list = M.prListArgs("o/r")
   assert.strictEqual(list[list.indexOf("--limit") + 1], "50")
@@ -43,6 +45,25 @@ t("merge argv never carries untrusted text", () => {
   assert.strictEqual(small[small.indexOf("--limit") + 1], "20")
   const capped = M.prListArgs("o/r", "20; id")
   assert.strictEqual(capped[capped.indexOf("--limit") + 1], "50")
+})
+
+t("merges are pinned to the confirmed head commit", () => {
+  assert.strictEqual(M.validSha(SHA.toUpperCase()), SHA)
+  for (const bad of ["", "abc123", SHA + "0", SHA.slice(1) + "g", "--admin", null, undefined]) assert.strictEqual(M.validSha(bad), "", String(bad))
+  // No head, or a malformed one, means no merge at all.
+  assert.strictEqual(M.mergeArgs("o/r", 7, "merge", false), null)
+  assert.strictEqual(M.mergeArgs("o/r", 7, "merge", false, "HEAD"), null)
+  assert.strictEqual(M.mergeArgs("o/r", 7, "merge", false, SHA + " --admin"), null)
+  assert.ok(M.prListArgs("o/r").join(" ").includes("headRefOid"))
+  const prs = M.parsePrs(JSON.stringify([
+    { number: 1, headRefOid: SHA, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" },
+    { number: 2, headRefOid: "nope", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" }
+  ]))
+  assert.strictEqual(prs[0].headSha, SHA)
+  assert.strictEqual(prs[1].headSha, "")
+  assert.strictEqual(M.canAttemptMerge(prs[0]), true)
+  assert.strictEqual(M.canAttemptMerge(prs[1]), false)
+  assert.strictEqual(M.errorLine("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)"), "headChanged")
 })
 
 t("markup-shaped input stays inert text", () => {
@@ -57,7 +78,7 @@ t("markup-shaped input stays inert text", () => {
 
 t("pull request parsing and readiness", () => {
   const raw = JSON.stringify([
-    { number: 1, title: "ok", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }] },
+    { number: 1, title: "ok", headRefOid: SHA, isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }] },
     { number: 2, title: "ci", mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE", statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }, { status: "COMPLETED", conclusion: "SUCCESS" }] },
     { number: 3, title: "run", mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", statusCheckRollup: [{ status: "IN_PROGRESS" }] },
     { number: 4, title: "draft", isDraft: true },

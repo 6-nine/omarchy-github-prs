@@ -27,6 +27,12 @@ function validMethod(value) {
   return METHODS.indexOf(s) >= 0 ? s : "merge"
 }
 
+// A full commit SHA, as GitHub reports a pull request's head.
+function validSha(value) {
+  var s = String(value === undefined || value === null ? "" : value).trim().toLowerCase()
+  return /^[0-9a-f]{40}$/.test(s) ? s : ""
+}
+
 // Only github.com links are opened from the panel.
 function validUrl(value) {
   var s = String(value || "")
@@ -113,7 +119,7 @@ function readiness(pr) {
 // blocked PR may still merge for an admin, so only hard stops disable it.
 function canAttemptMerge(pr) {
   if (!pr) return false
-  return !pr.isDraft && pr.mergeable !== "CONFLICTING" && pr.mergeState !== "DIRTY"
+  return !pr.isDraft && pr.mergeable !== "CONFLICTING" && pr.mergeState !== "DIRTY" && validSha(pr.headSha) !== ""
 }
 
 function parsePrs(text) {
@@ -131,6 +137,7 @@ function parsePrs(text) {
       author: cleanText(author.login, 40),
       isBot: author.is_bot === true,
       head: cleanText(p.headRefName, 80),
+      headSha: validSha(p.headRefOid),
       base: cleanText(p.baseRefName, 80),
       isDraft: p.isDraft === true,
       mergeable: cleanText(p.mergeable, 20).toUpperCase(),
@@ -182,7 +189,7 @@ function prListArgs(repo, limit) {
   if (r === "") return null
   var n = Math.max(1, Math.min(MAX_PRS, validNumber(limit) || LIST_LIMIT))
   return ["gh", "pr", "list", "--repo", r, "--state", "open", "--limit", String(n), "--json",
-    "number,title,author,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,updatedAt,url,additions,deletions,changedFiles"]
+    "number,title,author,headRefName,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,updatedAt,url,additions,deletions,changedFiles"]
 }
 
 function repoMetaArgs(repo) {
@@ -197,11 +204,14 @@ function repoListArgs() {
     "--jq", ".[] | {n: .full_name, p: .private, d: .description, u: .pushed_at}"]
 }
 
-function mergeArgs(repo, number, method, deleteBranch) {
+// headSha pins the merge to the revision the user confirmed: GitHub refuses
+// it if the branch has moved since. Without one there is no merge.
+function mergeArgs(repo, number, method, deleteBranch, headSha) {
   var r = validRepo(repo)
   var n = validNumber(number)
-  if (r === "" || !n) return null
-  var args = ["gh", "pr", "merge", String(n), "--repo", r, "--" + validMethod(method)]
+  var sha = validSha(headSha)
+  if (r === "" || !n || sha === "") return null
+  var args = ["gh", "pr", "merge", String(n), "--repo", r, "--" + validMethod(method), "--match-head-commit", sha]
   if (deleteBranch === true) args.push("--delete-branch")
   return args
 }
@@ -210,6 +220,7 @@ function mergeArgs(repo, number, method, deleteBranch) {
 function errorLine(stderr) {
   var s = String(stderr || "")
   if (/gh auth login|not logged in|authentication/i.test(s)) return "auth"
+  if (/head branch was modified|expected head|head (sha|oid|commit)[^\n]*(match|changed)/i.test(s)) return "headChanged"
   if (/could not resolve host|network is unreachable|timeout|dial tcp/i.test(s)) return "network"
   if (/Could not resolve to a Repository|HTTP 404/i.test(s)) return "notfound"
   if (/HTTP 50[234]|Bad Gateway|Gateway Timeout|something went wrong while executing your query/i.test(s)) return "server"

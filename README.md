@@ -95,7 +95,15 @@ All traffic goes through `gh` to GitHub:
 - open pull requests are listed when the panel opens, every 45 seconds while
   it is open, and every `refreshIntervalSec` while it is closed
 - your repositories are listed only while the repository picker is open
-- a merge runs only after you confirm it
+- a merge runs only after you confirm it, and only for the head commit that
+  was on screen when you did: it is sent with `--match-head-commit`, so if
+  new commits land on the branch in between, GitHub refuses the merge and
+  nothing is merged
+
+Every `gh` request has a deadline (20 to 90 seconds depending on the
+request) and a cap on how much output it may return. A request that hangs or
+answers with too much is stopped and reported, rather than leaving the panel
+busy or filling the shell's memory.
 
 Every command is an argument list built from validated values (repository
 `owner/name`, PR number, merge method). Nothing passes through a shell. Text

@@ -92,11 +92,14 @@ Item {
     reposProc.running = true
   }
 
-  function merge(number, method, deleteBranch) {
+  // headSha is the head commit the user confirmed: GitHub refuses the merge
+  // if the branch has moved since, so only the reviewed revision can land.
+  function merge(number, method, deleteBranch, headSha) {
     if (mergeProc.running) return false
     var pr = findPr(number)
-    var args = Model.mergeArgs(repo, number, Model.effectiveMethod(method, allowedMethods), deleteBranch)
-    if (!args || !pr || !Model.canAttemptMerge(pr)) return false
+    if (!pr || !Model.canAttemptMerge(pr) || pr.headSha !== Model.validSha(headSha)) return false
+    var args = Model.mergeArgs(repo, number, Model.effectiveMethod(method, allowedMethods), deleteBranch, headSha)
+    if (!args) return false
     mergingNumber = number
     mergedNumber = 0
     mergeFailedNumber = 0
@@ -118,112 +121,104 @@ Item {
     return null
   }
 
-  function classify(exitCode, stderr) {
-    if (exitCode === 127 || /No such file|not found: gh|command not found/i.test(stderr)) return "missing"
-    return Model.errorLine(stderr) || "unknown"
+  function classify(exitCode, proc) {
+    if (proc.timedOut) return "timeout"
+    if (proc.tooLarge) return "toolarge"
+    if (exitCode === 127 || /No such file|not found: gh|command not found/i.test(proc.err)) return "missing"
+    return Model.errorLine(proc.err) || "unknown"
   }
 
-  Process {
+  // Deadlines: listing and metadata answer in seconds; the repository list
+  // pages through everything the account can see; a merge can take GitHub a
+  // while on a busy repository.
+  GhProcess {
     id: prProc
     environment: root.ghEnv
-    property string out: ""
-    property string err: ""
+    timeoutMs: 30000
+    maxOutChars: 8 * 1024 * 1024
     property int limit: 0
-    stdout: StdioCollector { onStreamFinished: prProc.out = text }
-    stderr: StdioCollector { onStreamFinished: prProc.err = text }
-    onStarted: { out = ""; err = "" }
-    onExited: function(exitCode) {
-      // The collectors may finish just after exit; read them on the next tick.
-      Qt.callLater(function() {
-        var stale = root.prRunRepo !== root.repo
-        if (!stale) {
-          var parsed = exitCode === 0 ? Model.parsePrs(prProc.out) : null
-          if (parsed) {
-            root.prs = parsed
-            root.error = ""
-            root.loaded = true
-            root.lastUpdated = Date.now()
-          } else if (prProc.limit === 0 && Model.isServerError(prProc.err)) {
-            root.loading = false
-            root.refresh(Model.RETRY_LIMIT)
-            return
-          } else {
-            root.error = root.classify(exitCode, prProc.err)
-          }
+    onFinished: function(exitCode) {
+      var stale = root.prRunRepo !== root.repo
+      if (!stale) {
+        var parsed = exitCode === 0 ? Model.parsePrs(prProc.out) : null
+        if (parsed) {
+          root.prs = parsed
+          root.error = ""
+          root.loaded = true
+          root.lastUpdated = Date.now()
+        } else if (prProc.limit === 0 && (prProc.timedOut || prProc.tooLarge || Model.isServerError(prProc.err))) {
+          // A smaller page is quicker and smaller; try once more with it.
+          root.loading = false
+          root.refresh(Model.RETRY_LIMIT)
+          return
+        } else {
+          root.error = root.classify(exitCode, prProc)
         }
-        root.loading = false
-        if (root.prQueued || stale) {
-          root.prQueued = false
-          root.refresh()
-        }
-      })
+      }
+      root.loading = false
+      if (root.prQueued || stale) {
+        root.prQueued = false
+        root.refresh()
+      }
     }
   }
 
-  Process {
+  GhProcess {
     id: metaProc
     environment: root.ghEnv
-    property string out: ""
-    stdout: StdioCollector { onStreamFinished: metaProc.out = text }
-    onStarted: out = ""
-    onExited: function(exitCode) {
-      Qt.callLater(function() {
-        if (root.metaRunRepo !== root.repo) { root.metaRunRepo = ""; return }
-        var meta = exitCode === 0 ? Model.parseRepoMeta(metaProc.out) : null
-        if (meta) {
-          root.allowedMethods = meta.methods
-          root.canMerge = meta.canMerge
-        } else {
-          // Try again on the next refresh.
-          root.metaRunRepo = ""
-        }
-      })
+    timeoutMs: 20000
+    maxOutChars: 64 * 1024
+    onFinished: function(exitCode) {
+      if (root.metaRunRepo !== root.repo) { root.metaRunRepo = ""; return }
+      var meta = exitCode === 0 ? Model.parseRepoMeta(metaProc.out) : null
+      if (meta) {
+        root.allowedMethods = meta.methods
+        root.canMerge = meta.canMerge
+      } else {
+        // Try again on the next refresh.
+        root.metaRunRepo = ""
+      }
     }
   }
 
-  Process {
+  GhProcess {
     id: reposProc
     environment: root.ghEnv
-    property string out: ""
-    property string err: ""
-    stdout: StdioCollector { onStreamFinished: reposProc.out = text }
-    stderr: StdioCollector { onStreamFinished: reposProc.err = text }
-    onStarted: { out = ""; err = "" }
-    onExited: function(exitCode) {
-      Qt.callLater(function() {
-        root.reposLoading = false
-        if (exitCode === 0) {
-          root.repos = Model.parseRepos(reposProc.out)
-          root.reposError = ""
-        } else {
-          root.reposError = root.classify(exitCode, reposProc.err)
-        }
-      })
+    timeoutMs: 60000
+    maxOutChars: 2 * 1024 * 1024
+    onFinished: function(exitCode) {
+      root.reposLoading = false
+      if (exitCode === 0) {
+        root.repos = Model.parseRepos(reposProc.out)
+        root.reposError = ""
+      } else {
+        root.reposError = root.classify(exitCode, reposProc)
+      }
     }
   }
 
-  Process {
+  GhProcess {
     id: mergeProc
     environment: root.ghEnv
-    property string err: ""
+    timeoutMs: 90000
+    maxOutChars: 64 * 1024
     property string mergeTitle: ""
     property string mergeRepo: ""
-    stderr: StdioCollector { onStreamFinished: mergeProc.err = text }
-    onStarted: err = ""
-    onExited: function(exitCode) {
-      Qt.callLater(function() {
-        var number = root.mergingNumber
-        root.mergingNumber = 0
-        if (mergeProc.mergeRepo !== root.repo) return
-        if (exitCode === 0) {
-          root.mergedNumber = number
-          root.merged(number, mergeProc.mergeTitle)
-          settleTimer.restart()
-        } else {
-          root.mergeFailedNumber = number
-          root.mergeError = root.classify(exitCode, mergeProc.err)
-        }
-      })
+    onFinished: function(exitCode) {
+      var number = root.mergingNumber
+      root.mergingNumber = 0
+      if (mergeProc.mergeRepo !== root.repo) return
+      if (exitCode === 0) {
+        root.mergedNumber = number
+        root.merged(number, mergeProc.mergeTitle)
+        settleTimer.restart()
+      } else {
+        root.mergeFailedNumber = number
+        // A stopped merge may still have landed on GitHub's side, and a moved
+        // head means the list is out of date: either way, look again.
+        root.mergeError = mergeProc.timedOut ? "mergeTimeout" : root.classify(exitCode, mergeProc)
+        root.refresh()
+      }
     }
   }
 
