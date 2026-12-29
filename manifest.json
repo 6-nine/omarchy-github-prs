@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.6-nine.github-prs",
+  "name": "GitHub Pull Requests",
+  "version": "1.0.0",
+  "author": "6-nine",
+  "license": "MIT",
+  "description": "Open pull requests for one GitHub repository in the bar, with checks, reviews, and merging from a panel. Uses the gh CLI.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "GitHub Pull Requests",
+    "description": "See open pull requests on a repository, check their status, and merge them without a browser.",
+    "category": "Developer Tools",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "repo": "",
+      "mergeMethod": "merge",
+      "deleteBranch": false,
+      "refreshIntervalSec": 180
+    },
+    "schema": [
+      { "key": "repo", "type": "string", "label": "Repository", "defaultValue": "", "description": "owner/name. Usually chosen from the panel, where it stays until you switch." },
+      { "key": "mergeMethod", "type": "enum", "label": "Default merge method", "options": ["merge", "squash", "rebase"], "defaultValue": "merge", "description": "Preselected when you open a pull request; you can still pick another before merging." },
+      { "key": "deleteBranch", "type": "boolean", "label": "Delete branch after merge", "defaultValue": false },
+      { "key": "refreshIntervalSec", "type": "integer", "label": "Background refresh (seconds, 0 = off)", "min": 0, "max": 3600, "step": 30, "defaultValue": 180, "description": "How often the bar count asks GitHub for open pull requests while the panel is closed." }
+    ]
+  }
+}
