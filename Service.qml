@@ -55,6 +55,7 @@ Item {
     prs = []
     loaded = false
     error = ""
+    lastUpdated = 0
     mergedNumber = 0
     mergeFailedNumber = 0
     mergeError = ""
@@ -63,12 +64,13 @@ Item {
     refresh()
   }
 
-  function refresh() {
-    var args = Model.prListArgs(repo)
+  function refresh(limit) {
+    var args = Model.prListArgs(repo, limit)
     if (!args) { loading = false; return }
     if (prProc.running) { prQueued = true; return }
     loading = true
     prRunRepo = repo
+    prProc.limit = limit || 0
     prProc.command = args
     prProc.running = true
 
@@ -126,6 +128,7 @@ Item {
     environment: root.ghEnv
     property string out: ""
     property string err: ""
+    property int limit: 0
     stdout: StdioCollector { onStreamFinished: prProc.out = text }
     stderr: StdioCollector { onStreamFinished: prProc.err = text }
     onStarted: { out = ""; err = "" }
@@ -140,6 +143,10 @@ Item {
             root.error = ""
             root.loaded = true
             root.lastUpdated = Date.now()
+          } else if (prProc.limit === 0 && Model.isServerError(prProc.err)) {
+            root.loading = false
+            root.refresh(Model.RETRY_LIMIT)
+            return
           } else {
             root.error = root.classify(exitCode, prProc.err)
           }

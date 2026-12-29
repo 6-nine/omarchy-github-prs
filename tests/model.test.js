@@ -6,7 +6,7 @@ const assert = require("assert")
 
 const src = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8").replace(/^\.pragma library\s*/, "")
 const M = {}
-vm.runInNewContext(src + "\nObject.assign(M, {validRepo, validNumber, validMethod, validUrl, cleanText, parseRepos, parsePrs, checksState, readiness, canAttemptMerge, parseRepoMeta, effectiveMethod, prListArgs, mergeArgs, errorLine, age, filterRepos, notificationText})", { M })
+vm.runInNewContext(src + "\nObject.assign(M, {validRepo, validNumber, validMethod, validUrl, cleanText, parseRepos, parsePrs, checksState, readiness, canAttemptMerge, parseRepoMeta, effectiveMethod, prListArgs, mergeArgs, errorLine, age, filterRepos, notificationText, isServerError})", { M })
 
 let n = 0
 const same = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b))
@@ -37,6 +37,12 @@ t("merge argv never carries untrusted text", () => {
   assert.strictEqual(M.mergeArgs("o/r;id", 7, "merge"), null)
   assert.strictEqual(M.mergeArgs("o/r", "7 --admin", "merge"), null)
   assert.strictEqual(M.prListArgs("bad"), null)
+  const list = M.prListArgs("o/r")
+  assert.strictEqual(list[list.indexOf("--limit") + 1], "50")
+  const small = M.prListArgs("o/r", 20)
+  assert.strictEqual(small[small.indexOf("--limit") + 1], "20")
+  const capped = M.prListArgs("o/r", "20; id")
+  assert.strictEqual(capped[capped.indexOf("--limit") + 1], "50")
 })
 
 t("markup-shaped input stays inert text", () => {
@@ -85,6 +91,8 @@ t("errors and ages", () => {
   assert.strictEqual(M.errorLine("To get started with GitHub CLI, please run:  gh auth login"), "auth")
   assert.strictEqual(M.errorLine("GraphQL: Could not resolve to a Repository with the name 'a/b'."), "notfound")
   assert.strictEqual(M.errorLine("X Pull request a/b#1 is not mergeable: the base branch policy prohibits the merge."), "X Pull request a/b#1 is not mergeable: the base branch policy prohibits the merge.")
+  assert.strictEqual(M.isServerError("HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)"), true)
+  assert.strictEqual(M.isServerError("HTTP 404: Not Found"), false)
   const now = Date.parse("2026-12-28T12:00:00Z")
   same(M.age("2026-12-28T11:57:00Z", now), { unit: "m", value: 3 })
   same(M.age("2026-12-26T12:00:00Z", now), { unit: "d", value: 2 })

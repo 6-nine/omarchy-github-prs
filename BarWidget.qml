@@ -147,13 +147,13 @@ Panel {
   function methodLabel(m) { return strings.t("method." + m) }
 
   function errorText(code) {
-    if (code === "auth" || code === "network" || code === "notfound" || code === "missing" || code === "unknown")
+    if (code === "auth" || code === "network" || code === "notfound" || code === "missing" || code === "server" || code === "unknown")
       return strings.t("error." + code)
     return code
   }
 
   function errorHint(code) {
-    if (code === "auth" || code === "network" || code === "notfound" || code === "missing")
+    if (code === "auth" || code === "network" || code === "notfound" || code === "missing" || code === "server")
       return strings.t("error." + code + "Hint")
     return ""
   }
@@ -172,6 +172,9 @@ Panel {
 
   readonly property var prs: service.prs
   readonly property int openCount: prs.length
+  // The list stops at one page; a full page means there are probably more.
+  readonly property bool countCapped: openCount >= Model.LIST_LIMIT
+  readonly property string countText: Commons.I18n.formatNumber(openCount) + (countCapped ? "+" : "")
   readonly property var filteredRepos: Model.filterRepos(service.repos, repoQuery).slice(0, 80)
   readonly property bool hasRepo: repo !== ""
   readonly property string repoShort: hasRepo ? repo.split("/")[1] : ""
@@ -353,11 +356,11 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: root.glyph.pull
-    labelText: root.hasRepo && service.loaded && root.openCount > 0 ? Commons.I18n.formatNumber(root.openCount) : ""
+    labelText: root.hasRepo && service.loaded && root.openCount > 0 ? root.countText : ""
     opacity: root.hasRepo && service.error === "" ? 1 : 0.6
     tooltipText: !root.hasRepo ? strings.t("tooltip.noRepo")
       : service.error !== "" ? root.repo + " · " + root.errorText(service.error)
-      : root.repo + " · " + strings.tn("tooltip.count", root.openCount).arg(Commons.I18n.formatNumber(root.openCount))
+      : root.repo + " · " + strings.tn("tooltip.count", root.openCount).arg(root.countText)
     onPressed: function(b) {
       if (b === Qt.RightButton) service.refresh()
       else if (b === Qt.MiddleButton) { if (root.hasRepo) service.openUrl("https://github.com/" + root.repo + "/pulls") }
@@ -419,7 +422,7 @@ Panel {
           meta: root.view === "repos"
             ? (root.hasRepo ? strings.t("repos.current").arg(root.repo) : strings.t("repos.intro"))
             : root.repo
-          detail: root.view === "prs" && service.loaded ? Commons.I18n.formatNumber(root.openCount) : ""
+          detail: root.view === "prs" && service.loaded ? root.countText : ""
           foreground: root.foreground
           fontFamily: root.fontFamily
           iconComponent: Component {
@@ -834,6 +837,10 @@ Panel {
           text: row.status.icon
           color: row.status.color
           font.pixelSize: Style.font.heading
+          // Glyphs differ in width (an hourglass is narrower than a circle):
+          // a fixed column keeps every title on the same line.
+          Layout.preferredWidth: Math.round(Style.font.heading * 1.25)
+          horizontalAlignment: Text.AlignHCenter
           Layout.alignment: Qt.AlignTop
           Layout.topMargin: Style.space(1)
           Behavior on color { ColorAnimation { duration: Style.duration(160) } }

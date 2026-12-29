@@ -80,5 +80,7 @@
   "error.notfoundHint": "It may have been renamed, or this account lost access. Switch to another one.",
   "error.missing": "GitHub CLI (gh) isn't installed",
   "error.missingHint": "Install it with: omarchy pkg add github-cli",
+  "error.server": "GitHub took too long to answer",
+  "error.serverHint": "This happens on busy repositories. It retries on the next refresh.",
   "error.unknown": "Something went wrong talking to GitHub"
 }

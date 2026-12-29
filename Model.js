@@ -172,10 +172,16 @@ function effectiveMethod(preferred, allowed) {
   return allowed.indexOf(p) >= 0 ? p : allowed[0]
 }
 
-function prListArgs(repo) {
+// 50 at a time: asking a busy repository for more, with every PR's check
+// rollup, can time out on GitHub's side (HTTP 502).
+var LIST_LIMIT = 50
+var RETRY_LIMIT = 20
+
+function prListArgs(repo, limit) {
   var r = validRepo(repo)
   if (r === "") return null
-  return ["gh", "pr", "list", "--repo", r, "--state", "open", "--limit", String(MAX_PRS), "--json",
+  var n = Math.max(1, Math.min(MAX_PRS, validNumber(limit) || LIST_LIMIT))
+  return ["gh", "pr", "list", "--repo", r, "--state", "open", "--limit", String(n), "--json",
     "number,title,author,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,updatedAt,url,additions,deletions,changedFiles"]
 }
 
@@ -206,6 +212,7 @@ function errorLine(stderr) {
   if (/gh auth login|not logged in|authentication/i.test(s)) return "auth"
   if (/could not resolve host|network is unreachable|timeout|dial tcp/i.test(s)) return "network"
   if (/Could not resolve to a Repository|HTTP 404/i.test(s)) return "notfound"
+  if (/HTTP 50[234]|Bad Gateway|Gateway Timeout|something went wrong while executing your query/i.test(s)) return "server"
   var lines = s.split("\n").map(function(l) { return cleanText(l, 200) }).filter(function(l) { return l !== "" })
   // gh puts the useful part last, after "X Pull request ... is not mergeable:".
   return lines.length ? lines.slice(-2).join(" ") : ""
@@ -240,4 +247,9 @@ function filterRepos(repos, query) {
 // for look-alikes that carry no meaning.
 function notificationText(value) {
   return cleanText(value, 160).replace(/&/g, "＆").replace(/</g, "‹").replace(/>/g, "›")
+}
+
+// A GitHub-side timeout, worth one retry with a smaller page.
+function isServerError(stderr) {
+  return errorLine(stderr) === "server"
 }
