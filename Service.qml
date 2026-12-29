@@ -67,35 +67,32 @@ Item {
   function refresh(limit) {
     var args = Model.prListArgs(repo, limit)
     if (!args) { loading = false; return }
-    if (prProc.running) { prQueued = true; return }
+    if (prProc.busy) { prQueued = true; return }
     loading = true
     prRunRepo = repo
     prProc.limit = limit || 0
-    prProc.command = args
-    prProc.running = true
+    prProc.start(args)
 
-    if (!metaProc.running && metaRunRepo !== repo) {
+    if (!metaProc.busy && metaRunRepo !== repo) {
       var meta = Model.repoMetaArgs(repo)
       if (meta) {
         metaRunRepo = repo
-        metaProc.command = meta
-        metaProc.running = true
+        metaProc.start(meta)
       }
     }
   }
 
   function loadRepos() {
-    if (reposProc.running) return
+    if (reposProc.busy) return
     reposLoading = true
     reposError = ""
-    reposProc.command = Model.repoListArgs()
-    reposProc.running = true
+    reposProc.start(Model.repoListArgs())
   }
 
   // headSha is the head commit the user confirmed: GitHub refuses the merge
   // if the branch has moved since, so only the reviewed revision can land.
   function merge(number, method, deleteBranch, headSha) {
-    if (mergeProc.running) return false
+    if (mergeProc.busy) return false
     var pr = findPr(number)
     if (!pr || !Model.canAttemptMerge(pr) || pr.headSha !== Model.validSha(headSha)) return false
     var args = Model.mergeArgs(repo, number, Model.effectiveMethod(method, allowedMethods), deleteBranch, headSha)
@@ -106,9 +103,7 @@ Item {
     mergeError = ""
     mergeProc.mergeTitle = pr.title
     mergeProc.mergeRepo = repo
-    mergeProc.command = args
-    mergeProc.running = true
-    return true
+    return mergeProc.start(args)
   }
 
   function openUrl(url) {
@@ -124,6 +119,7 @@ Item {
   function classify(exitCode, proc) {
     if (proc.timedOut) return "timeout"
     if (proc.tooLarge) return "toolarge"
+    if (proc.startFailed) return "missing"
     if (exitCode === 127 || /No such file|not found: gh|command not found/i.test(proc.err)) return "missing"
     return Model.errorLine(proc.err) || "unknown"
   }

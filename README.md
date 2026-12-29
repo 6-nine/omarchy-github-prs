@@ -101,9 +101,11 @@ All traffic goes through `gh` to GitHub:
   nothing is merged
 
 Every `gh` request has a deadline (20 to 90 seconds depending on the
-request) and a cap on how much output it may return. A request that hangs or
-answers with too much is stopped and reported, rather than leaving the panel
-busy or filling the shell's memory.
+request) and a cap on how much output it may return. When either is passed,
+the request ends there and is reported, whatever the `gh` process does: it is
+sent SIGTERM, then SIGKILL if it is still running two seconds later. If `gh`
+can't be started at all, that is reported too. Nothing leaves the panel busy
+or fills the shell's memory.
 
 Every command is an argument list built from validated values (repository
 `owner/name`, PR number, merge method). Nothing passes through a shell. Text
@@ -127,6 +129,7 @@ omarchy plugin remove io.github.6-nine.github-prs
 
 ```bash
 node tests/model.test.js
+tests/gh-process.sh   # needs quickshell; runs offscreen
 ```
 
 ## License
